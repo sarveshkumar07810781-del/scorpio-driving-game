@@ -1,0 +1,6 @@
+{
+  "name": "Apex Drive 3D",
+  "description": "Immersive 3D highway car driving simulator with realistic RHD/LHD cockpit, touch steering controls, traffic physics, and Web Audio engine sound.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
