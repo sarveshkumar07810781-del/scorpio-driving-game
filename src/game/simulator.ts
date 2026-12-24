@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { SoundEngine } from './audio';
+import { loadScorpioGLB } from './glbLoader';
 import {
+  buildCorporateTower,
   buildPlayerCar,
   buildStreetLamp,
   buildTrafficCar,
@@ -19,6 +21,7 @@ import {
   createIndianPlateTexture,
   createIndianTruckArtTexture,
   createLeatherTexture,
+  createPalmFrondTexture,
   LiveDashboardCanvas,
   LiveInfotainmentCanvas,
   LiveMirrorCanvas,
@@ -36,7 +39,7 @@ import { loadBestScore, ROAD, saveBestScore } from './types';
 
 interface TrafficEntity {
   rig: TrafficCarRig;
-  lane: number; // 0, 1, 2
+  lane: number; // 0..5 across 6-lane NH-48
   x: number;
   z: number; // relative to player (negative = ahead)
   speedMs: number;
@@ -75,57 +78,57 @@ const THEMES: Record<TimeOfDay, ThemePalette> = {
     skyTop: 0x26385e,
     skyMid: 0xb96a5d,
     skyHorizon: 0xf4b276,
-    fogColor: 0xd99c72,
-    fogDensity: 0.0046,
+    fogColor: 0xd9a17a,
+    fogDensity: 0.0049,
     sunColor: 0xffd194,
-    sunIntensity: 2.3,
+    sunIntensity: 2.35,
     sunPos: [-45, 22, -160],
     hemiSky: 0x8fb4e0,
     hemiGround: 0x4b3f36,
-    hemiIntensity: 0.95,
+    hemiIntensity: 0.98,
     rimColor: 0x8eb8f0,
-    rimIntensity: 0.75,
-    lampGlowIntensity: 1.8,
-    buildingEmissiveIntensity: 0.85,
+    rimIntensity: 0.8,
+    lampGlowIntensity: 2.1,
+    buildingEmissiveIntensity: 0.92,
     headlightPoolOpacity: 0.16,
     exposure: 1.08,
   },
   day: {
-    skyTop: 0x2d6cb5,
-    skyMid: 0x7cb2e8,
-    skyHorizon: 0xdbeaf8,
-    fogColor: 0xcbe0f5,
-    fogDensity: 0.0036,
+    skyTop: 0x3b76ba,
+    skyMid: 0x8cbde8,
+    skyHorizon: 0xe3e6ec,
+    fogColor: 0xd4dbe4,
+    fogDensity: 0.0041,
     sunColor: 0xfff7e6,
-    sunIntensity: 2.55,
+    sunIntensity: 2.6,
     sunPos: [55, 78, -90],
     hemiSky: 0xaad4ff,
     hemiGround: 0x5c5850,
-    hemiIntensity: 1.15,
+    hemiIntensity: 1.18,
     rimColor: 0xcfe4ff,
-    rimIntensity: 0.65,
-    lampGlowIntensity: 0.15,
-    buildingEmissiveIntensity: 0.08,
+    rimIntensity: 0.68,
+    lampGlowIntensity: 0.2,
+    buildingEmissiveIntensity: 0.1,
     headlightPoolOpacity: 0.03,
     exposure: 1.05,
   },
   night: {
     skyTop: 0x050914,
     skyMid: 0x0e1933,
-    skyHorizon: 0x1e2c4a,
-    fogColor: 0x131d33,
-    fogDensity: 0.0062,
+    skyHorizon: 0x202f4f,
+    fogColor: 0x141f38,
+    fogDensity: 0.0064,
     sunColor: 0x8fb4ff,
-    sunIntensity: 0.75,
+    sunIntensity: 0.78,
     sunPos: [-35, 50, -140],
     hemiSky: 0x2c4270,
     hemiGround: 0x14171d,
-    hemiIntensity: 0.58,
+    hemiIntensity: 0.62,
     rimColor: 0x5b82c4,
-    rimIntensity: 0.55,
-    lampGlowIntensity: 3.4,
-    buildingEmissiveIntensity: 1.45,
-    headlightPoolOpacity: 0.42,
+    rimIntensity: 0.58,
+    lampGlowIntensity: 3.6,
+    buildingEmissiveIntensity: 1.55,
+    headlightPoolOpacity: 0.44,
     exposure: 1.12,
   },
 };
@@ -163,6 +166,7 @@ export class DrivingSimulator {
   private rimLight!: THREE.DirectionalLight;
   private fog!: THREE.FogExp2;
   private lampGlowMat!: THREE.MeshStandardMaterial;
+  private towerAccentMat!: THREE.MeshStandardMaterial;
   private buildingMats: THREE.MeshStandardMaterial[] = [];
 
   // Live cockpit canvas textures
@@ -177,6 +181,10 @@ export class DrivingSimulator {
 
   // Player & world objects
   private playerCar: PlayerCarRig;
+  private glbModel: THREE.Group | null = null;
+  private glbBrakeMats: THREE.MeshStandardMaterial[] = [];
+  private glbWheels: THREE.Object3D[] = [];
+  private glbLoaded = false;
   private segments: RoadSegment[] = [];
   private traffic: TrafficEntity[] = [];
   private radarBlips: RadarTrafficBlip[] = [];
@@ -196,7 +204,7 @@ export class DrivingSimulator {
   private chaseCamVelX = 0;
 
   // Physics state
-  private playerX = 0;
+  private playerX = 1.725;
   private lateralVel = 0;
   private speedMs = 24; // gentle cruise on title screen
   private steeringInput = 0; // -1..1 final smoothed
@@ -281,7 +289,9 @@ export class DrivingSimulator {
     this.fog = new THREE.FogExp2(0xd99c72, 0.0046);
     this.scene.fog = this.fog;
 
-    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.08, 460);
+    this.playerX = this.settings.seatSide === 'rhd' ? 1.725 : -1.725;
+    this.chaseCamX = this.playerX;
+    this.camera = new THREE.PerspectiveCamera(62, width / height, 0.08, 520);
 
     // Zero-dependency procedural studio environment map for crisp PBR reflections
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -334,6 +344,35 @@ export class DrivingSimulator {
       rightMirrorTex: this.rightMirrorCanvas.texture,
     });
     this.scene.add(this.playerCar.root);
+
+    // Asynchronously load realistic Black Mahindra Scorpio GLB (/scorpio.glb).
+    // Uses procedural Scorpio S11 fallback ONLY if /scorpio.glb fails to load.
+    loadScorpioGLB('/scorpio.glb')
+      .then((result) => {
+        if (this.disposed) {
+          result.group.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry?.dispose();
+              if (Array.isArray(obj.material)) {
+                obj.material.forEach((m) => m.dispose());
+              } else {
+                obj.material?.dispose();
+              }
+            }
+          });
+          return;
+        }
+        this.glbModel = result.group;
+        this.glbBrakeMats = result.brakeMaterials;
+        this.glbWheels = result.wheels;
+        this.glbLoaded = true;
+        this.glbModel.visible = this.camBlend > 0.32;
+        this.playerCar.bodyGroup.add(this.glbModel);
+        this.updateCamera(0.016, true);
+      })
+      .catch((err) => {
+        console.warn('Could not load /scorpio.glb; using procedural Scorpio S11 fallback.', err);
+      });
 
     // Speed-line streak group visible only above 150 km/h
     this.speedLinesGroup = this.buildSpeedLines();
@@ -417,7 +456,7 @@ export class DrivingSimulator {
       `,
     });
 
-    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(380, 28, 18), this.skyMat);
+    const skyDome = new THREE.Mesh(new THREE.SphereGeometry(440, 28, 18), this.skyMat);
     this.scene.add(skyDome);
 
     // Balanced 3-point outdoor lighting rig
@@ -481,163 +520,169 @@ export class DrivingSimulator {
     });
 
     this.lampGlowMat = new THREE.MeshStandardMaterial({
-      color: 0xfff5db,
-      emissive: 0xffc970,
-      emissiveIntensity: 1.8,
-      roughness: 0.2,
+      color: 0xf0f8ff,
+      emissive: 0xdbeafe,
+      emissiveIntensity: 2.1,
+      roughness: 0.18,
     });
 
-    const barkMat = new THREE.MeshStandardMaterial({
-      color: 0x4a3728,
+    this.towerAccentMat = new THREE.MeshStandardMaterial({
+      color: 0xe0f2fe,
+      emissive: 0x38bdf8,
+      emissiveIntensity: 0.9,
+      roughness: 0.25,
+    });
+
+    const towerFrameMat = new THREE.MeshStandardMaterial({
+      color: 0x222933,
+      roughness: 0.38,
+      metalness: 0.72,
+    });
+
+    const palmTrunkMat = new THREE.MeshStandardMaterial({
+      color: 0x6b5845,
       roughness: 0.94,
     });
 
-    const foliageMat1 = new THREE.MeshStandardMaterial({
-      color: 0x3f6234,
-      roughness: 0.88,
-    });
-    const foliageMat2 = new THREE.MeshStandardMaterial({
-      color: 0x4d733d,
-      roughness: 0.86,
+    const palmFrondTex = createPalmFrondTexture(maxAniso);
+    const palmFrondMat = new THREE.MeshStandardMaterial({
+      map: palmFrondTex,
+      alphaTest: 0.38,
+      side: THREE.DoubleSide,
+      roughness: 0.85,
     });
 
-    // 3 Building facade materials with emissive window grids
+    // 3 DLF Cyber City reflective glass curtain-wall materials
     for (let i = 0; i < 3; i++) {
       const bt = createBuildingTextures(i as 0 | 1 | 2, maxAniso);
       this.buildingMats.push(
         new THREE.MeshStandardMaterial({
           map: bt.map,
-          emissive: 0xffd292,
+          emissive: 0xcbe4ff,
           emissiveMap: bt.emissiveMap,
-          emissiveIntensity: 0.85,
-          roughness: i === 0 ? 0.28 : 0.62,
-          metalness: i === 0 ? 0.55 : 0.18,
+          emissiveIntensity: 0.92,
+          roughness: 0.14,
+          metalness: 0.78,
+          envMapIntensity: 1.4,
         })
       );
     }
 
     const gantrySignTextures = [
-      createGantrySignTexture('DELHI–GURGAON EXPRESSWAY', 'NH-48  ·  AIRPORT 8 KM  ·  100 KM/H', maxAniso),
-      createGantrySignTexture('JAIPUR HIGHWAY · EXIT 4', 'MANESAR 14 KM  ·  KEEP LEFT FOR EXIT', maxAniso),
-      createGantrySignTexture('NOIDA–GREATER NOIDA', 'EXPRESSWAY  ·  ALL LANES OPEN', maxAniso),
+      createGantrySignTexture('GURUGRAM  ·  CYBER CITY', 'DLF PHASE 3  ·  NH-48  ·  100 KM/H', maxAniso),
+      createGantrySignTexture('NH-48 EXPRESSWAY', 'GURUGRAM  ·  IGI AIRPORT 8 KM', maxAniso),
+      createGantrySignTexture('CYBER HUB  ·  EXIT 1 KM', 'DLF PHASE 3  ·  KEEP LEFT FOR EXIT', maxAniso),
     ];
 
     const segLen = ROAD.SEGMENT_LENGTH;
     const roadGeo = new THREE.PlaneGeometry(ROAD.TOTAL_WIDTH, segLen);
-    const groundGeo = new THREE.PlaneGeometry(240, segLen);
-    const barrierGeo = new THREE.BoxGeometry(0.48, 0.92, segLen);
+    const groundGeo = new THREE.PlaneGeometry(320, segLen);
+    const barrierGeo = new THREE.BoxGeometry(0.56, 0.98, segLen);
     const railGeo = new THREE.BoxGeometry(0.14, 0.24, segLen);
+    const planterCurbGeo = new THREE.BoxGeometry(2.6, 0.18, segLen);
 
     for (let i = 0; i < ROAD.SEGMENT_COUNT; i++) {
       const segGroup = new THREE.Group();
       const segZ = 30 - i * segLen;
       segGroup.position.z = segZ;
 
-      // Wide ground embankment underneath (extends beyond highway to horizon)
+      // Wide ground embankment extending into horizon haze
       const ground = new THREE.Mesh(groundGeo, grassMat);
       ground.rotation.x = -Math.PI / 2;
       ground.position.y = -0.06;
       ground.receiveShadow = true;
       segGroup.add(ground);
 
-      // Main 3-lane asphalt road deck
+      // Main 6-lane dark asphalt NH-48 road deck
       const road = new THREE.Mesh(roadGeo, roadMat);
       road.rotation.x = -Math.PI / 2;
       road.position.y = 0;
       road.receiveShadow = true;
       segGroup.add(road);
 
-      // Left & Right concrete dividers + steel guardrails
+      // Left & Right concrete dividers with black-yellow reflective chevrons, LED streetlights, palms & corporate towers
       for (const side of [-1, 1] as const) {
         const barrier = new THREE.Mesh(barrierGeo, barrierMat);
-        barrier.position.set(side * (ROAD.BARRIER_X + 0.15), 0.44, 0);
+        barrier.position.set(side * (ROAD.BARRIER_X + 0.15), 0.48, 0);
         barrier.receiveShadow = true;
         barrier.castShadow = true;
         segGroup.add(barrier);
 
         const rail = new THREE.Mesh(railGeo, guardrailMat);
-        rail.position.set(side * (ROAD.BARRIER_X + 0.56), 0.72, 0);
+        rail.position.set(side * (ROAD.BARRIER_X + 0.62), 0.78, 0);
         segGroup.add(rail);
 
-        // Two street lamps per 60m segment per side (every 30m)
+        // Boulevard concrete planter curb along outer highway edge
+        const planter = new THREE.Mesh(planterCurbGeo, grassMat);
+        planter.position.set(side * (ROAD.BARRIER_X + 3.2), 0.04, 0);
+        planter.receiveShadow = true;
+        segGroup.add(planter);
+
+        // Two tall LED expressway streetlights per 60m segment per side
         for (const lz of [-15, 15]) {
           const lamp = buildStreetLamp(poleMat, this.lampGlowMat, side);
-          lamp.position.set(side * (ROAD.BARRIER_X + 1.0), 0, lz);
+          lamp.position.set(side * (ROAD.BARRIER_X + 1.05), 0, lz);
           segGroup.add(lamp);
         }
 
-        // Composite trees lining outer embankments
+        // Graceful palm trees lining the NH-48 boulevard outside the barriers
         for (const tz of [-22, -6, 12, 26]) {
-          const treeScale = 0.85 + Math.random() * 0.42;
-          const tree = buildTree(
-            barkMat,
-            Math.random() > 0.5 ? foliageMat1 : foliageMat2,
-            treeScale
-          );
-          tree.position.set(
-            side * (10.5 + Math.random() * 6.5),
+          const treeScale = 0.88 + Math.random() * 0.38;
+          const palm = buildTree(palmTrunkMat, palmFrondMat, treeScale);
+          palm.position.set(
+            side * (ROAD.BARRIER_X + 2.6 + Math.random() * 5.2),
             0,
-            tz + (Math.random() - 0.5) * 3
+            tz + (Math.random() - 0.5) * 3.5
           );
-          segGroup.add(tree);
+          segGroup.add(palm);
         }
 
-        // City skyline buildings behind trees
+        // DLF Cyber City glass-facade corporate towers behind the palm boulevard
         const buildingCount = 3;
         for (let b = 0; b < buildingCount; b++) {
-          const bw = 11 + Math.random() * 9;
-          const bd = 12 + Math.random() * 10;
-          const bh = 18 + Math.random() * 44;
+          const bw = 13 + Math.random() * 9;
+          const bd = 14 + Math.random() * 10;
+          const bh = 26 + Math.random() * 52;
           const bMat = this.buildingMats[(i + b + (side === 1 ? 1 : 0)) % this.buildingMats.length];
-          const bMesh = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), bMat);
-          bMesh.position.set(
-            side * (28 + b * 10 + Math.random() * 14),
-            bh / 2 - 0.1,
-            -20 + b * 20 + (Math.random() - 0.5) * 5
+          const tower = buildCorporateTower(bMat, towerFrameMat, this.towerAccentMat, bw, bd, bh);
+          tower.position.set(
+            side * (32 + b * 14 + Math.random() * 12),
+            0,
+            -20 + b * 20 + (Math.random() - 0.5) * 4
           );
-          bMesh.receiveShadow = true;
-          segGroup.add(bMesh);
-
-          // Rooftop mechanical crown for authentic skyline silhouette
-          if (Math.random() > 0.3) {
-            const crownH = 2.4 + Math.random() * 3.5;
-            const crown = new THREE.Mesh(
-              new THREE.BoxGeometry(bw * 0.58, crownH, bd * 0.58),
-              poleMat
-            );
-            crown.position.set(bMesh.position.x, bh + crownH / 2 - 0.1, bMesh.position.z);
-            segGroup.add(crown);
-          }
+          segGroup.add(tower);
         }
       }
 
-      // Overhead highway sign gantry on every other segment
+      // Overhead green NH-48 highway gantry spanning all 6 lanes on every other segment
       if (i % 2 === 1) {
         const gantry = new THREE.Group();
         for (const side of [-1, 1] as const) {
-          const gPole = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 8.2, 8), poleMat);
-          gPole.position.set(side * (ROAD.BARRIER_X + 1.15), 4.1, 0);
+          const gPole = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 8.8, 8), poleMat);
+          gPole.position.set(side * (ROAD.BARRIER_X + 1.25), 4.4, 0);
           gantry.add(gPole);
         }
-        const beam = new THREE.Mesh(
-          new THREE.BoxGeometry(ROAD.BARRIER_X * 2 + 2.6, 0.45, 0.45),
-          poleMat
-        );
-        beam.position.set(0, 7.6, 0);
+        const beamSpan = ROAD.BARRIER_X * 2 + 2.8;
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(beamSpan, 0.52, 0.52), poleMat);
+        beam.position.set(0, 8.2, 0);
         gantry.add(beam);
+
+        const lowerTruss = new THREE.Mesh(new THREE.BoxGeometry(beamSpan, 0.22, 0.28), poleMat);
+        lowerTruss.position.set(0, 7.15, 0);
+        gantry.add(lowerTruss);
 
         const signTex = gantrySignTextures[(i >> 1) % gantrySignTextures.length];
         const sign = new THREE.Mesh(
-          new THREE.PlaneGeometry(10.6, 2.55),
+          new THREE.PlaneGeometry(16.4, 3.85),
           new THREE.MeshStandardMaterial({
             map: signTex,
-            roughness: 0.4,
-            metalness: 0.1,
-            emissive: 0x0b3a24,
-            emissiveIntensity: 0.25,
+            roughness: 0.38,
+            metalness: 0.12,
+            emissive: 0x0c4a2e,
+            emissiveIntensity: 0.32,
           })
         );
-        sign.position.set(0, 7.35, 0.26);
+        sign.position.set(0, 7.58, 0.30);
         gantry.add(sign);
         segGroup.add(gantry);
       }
@@ -691,6 +736,7 @@ export class DrivingSimulator {
     this.rimLight.intensity = t.rimIntensity;
 
     this.lampGlowMat.emissiveIntensity = t.lampGlowIntensity;
+    this.towerAccentMat.emissiveIntensity = timeOfDay === 'day' ? 0.12 : timeOfDay === 'night' ? 1.8 : 0.9;
     for (const bm of this.buildingMats) {
       bm.emissiveIntensity = t.buildingEmissiveIntensity;
     }
@@ -713,14 +759,19 @@ export class DrivingSimulator {
   private seedInitialTraffic(): void {
     this.clearTraffic();
     const initialSpawns: Array<[number, number, TrafficType]> = [
-      [0, -48, 'suv'],
-      [2, -74, 'truck'],
-      [1, -104, 'hatchback'],
+      [0, -54, 'truck'],
+      [2, -46, 'suv'],
+      [4, -68, 'hatchback'],
+      [1, -92, 'sedan'],
+      [5, -84, 'truck'],
+      [3, -112, 'hatchback'],
       [0, -138, 'sedan'],
-      [2, -166, 'hatchback'],
-      [1, -198, 'truck'],
-      [2, 24, 'hatchback'],
-      [0, 36, 'suv'],
+      [4, -152, 'suv'],
+      [2, -172, 'hatchback'],
+      [5, -190, 'truck'],
+      [1, -206, 'suv'],
+      [4, 24, 'hatchback'],
+      [1, 36, 'suv'],
     ];
     for (const [lane, z, type] of initialSpawns) {
       this.spawnTrafficAt(lane, z, type);
@@ -735,15 +786,25 @@ export class DrivingSimulator {
   }
 
   private spawnTrafficAt(lane: number, z: number, typeOverride?: TrafficType): void {
-    const type = typeOverride || this.pickTrafficType();
+    let type: TrafficType;
+    if (typeOverride) {
+      type = typeOverride;
+    } else if (lane === 0 || lane === 5) {
+      type = Math.random() < 0.45 ? 'truck' : this.pickTrafficType();
+    } else {
+      const picked = this.pickTrafficType();
+      type = picked === 'truck' && (lane === 2 || lane === 3) ? 'suv' : picked;
+    }
     const plateTex =
       type === 'truck'
         ? this.trafficPlates.commercial
         : this.trafficPlates.private[Math.floor(Math.random() * this.trafficPlates.private.length)];
     const rig = buildTrafficCar(type, this.shadowTex, this.truckArt, plateTex);
     const x = ROAD.LANE_CENTERS[lane];
-    const baseLaneKmh = lane === 0 ? 108 : lane === 1 ? 88 : 68;
-    const typeMod = type === 'truck' ? -16 : type === 'suv' ? 4 : 0;
+    // Realistic 6-lane NH-48 speed tiers: inner lanes fastest, outer lanes slower cargo traffic
+    const laneSpeedMap = [68, 86, 108, 104, 84, 66];
+    const baseLaneKmh = laneSpeedMap[lane] ?? 86;
+    const typeMod = type === 'truck' ? -14 : type === 'suv' ? 5 : 0;
     const targetSpeedMs = (baseLaneKmh + typeMod + (Math.random() * 12 - 6)) / 3.6;
 
     rig.group.position.set(x, 0, z);
@@ -760,22 +821,21 @@ export class DrivingSimulator {
     });
   }
 
-  /** Ensures spawning ahead never creates an impassable 3-lane wall */
+  /** Ensures spawning ahead across 6 NH-48 lanes never forms an impassable wall */
   private trySpawnAhead(): void {
-    const maxCars = Math.min(11, 7 + Math.floor(this.distanceM / 600));
+    const maxCars = Math.min(16, 10 + Math.floor(this.distanceM / 500));
     if (this.traffic.length >= maxCars) return;
 
     const spawnZ = -215 - Math.random() * 55;
-    const lanes = [0, 1, 2].sort(() => Math.random() - 0.5);
+    const lanes = [0, 1, 2, 3, 4, 5].sort(() => Math.random() - 0.5);
 
-    // Count how many cars already exist near this Z band
     const blockedLanes = new Set<number>();
     for (const t of this.traffic) {
       if (Math.abs(t.z - spawnZ) < 34) {
         blockedLanes.add(t.lane);
       }
     }
-    if (blockedLanes.size >= 2) return; // Always leave at least 1 open lane!
+    if (blockedLanes.size >= 4) return; // Always leave at least 2 open lanes!
 
     for (const lane of lanes) {
       let clear = true;
@@ -888,7 +948,9 @@ export class DrivingSimulator {
   }
 
   private resetState(): void {
-    this.playerX = 0;
+    this.playerX = this.settings.seatSide === 'rhd' ? 1.725 : -1.725;
+    this.chaseCamX = this.playerX;
+    this.chaseCamVelX = 0;
     this.lateralVel = 0;
     this.speedMs = 18; // Rolling start ~65 km/h so driving feels instantly responsive!
     this.steeringInput = 0;
@@ -993,8 +1055,8 @@ export class DrivingSimulator {
         targetSteer = 1;
       }
     } else if (isTitle) {
-      // Gentle scenic autopilot lane centering on Title screen
-      const targetLaneX = this.settings.seatSide === 'rhd' ? 0 : 0;
+      // Gentle scenic autopilot lane centering on Title screen (lane 3 RHD / lane 2 LHD)
+      const targetLaneX = this.settings.seatSide === 'rhd' ? 1.725 : -1.725;
       targetSteer = THREE.MathUtils.clamp((targetLaneX - this.playerX) * 0.25, -0.35, 0.35);
     }
 
@@ -1257,7 +1319,18 @@ export class DrivingSimulator {
       w.rotation.x = this.wheelSpin;
     }
 
-    // Iconic Vertical Tower Taillight Brake Glow
+    // Animate GLB wheels & brake taillight glow when /scorpio.glb is active
+    if (this.glbLoaded) {
+      for (const gw of this.glbWheels) {
+        gw.rotation.x = this.wheelSpin;
+      }
+      const glbBrakeIntensity = brake ? 4.0 : 1.45;
+      for (const gm of this.glbBrakeMats) {
+        gm.emissiveIntensity = glbBrakeIntensity;
+      }
+    }
+
+    // Iconic Vertical Tower Taillight Brake Glow (procedural fallback)
     this.playerCar.brakeLightMat.emissiveIntensity = brake ? 3.8 : 1.15;
     const brakePoolMat = this.playerCar.brakeGlowPlane.material as THREE.MeshBasicMaterial;
     brakePoolMat.opacity = THREE.MathUtils.damp(
@@ -1376,9 +1449,17 @@ export class DrivingSimulator {
       ? targetBlend
       : THREE.MathUtils.damp(this.camBlend, targetBlend, 6.2, dt);
 
-    // Show interior cockpit vs full exterior shell cleanly with zero clipping
+    // Show GLB exterior (if loaded) or procedural Scorpio S11 shell in Chase View;
+    // keep interior cockpit + raised black hood cleanly visible in Cockpit View without GLB clipping.
     const showChaseShell = this.camBlend > 0.32;
-    this.playerCar.exteriorShellForChase.visible = showChaseShell;
+    if (this.glbModel && this.glbLoaded) {
+      this.glbModel.visible = showChaseShell;
+      this.playerCar.exteriorShellForChase.visible = false;
+      this.playerCar.hoodGroup.visible = !showChaseShell;
+    } else {
+      this.playerCar.exteriorShellForChase.visible = showChaseShell;
+      this.playerCar.hoodGroup.visible = true;
+    }
     this.playerCar.cockpitGroup.visible = !showChaseShell;
 
     // Dynamic speed-based FOV widening (accelerates notably above 100 KM/H!)

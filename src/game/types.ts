@@ -46,14 +46,14 @@ export interface RadarTrafficBlip {
 export type TrafficType = 'sedan' | 'suv' | 'hatchback' | 'truck';
 
 export const ROAD = {
-  LANE_WIDTH: 3.8,
-  LANE_COUNT: 3,
-  LANE_CENTERS: [-3.8, 0, 3.8] as const,
-  TOTAL_WIDTH: 14.0, // 3 * 3.8 + 1.3 shoulders each side
-  HALF_PLAYABLE: 5.55, // max player center x before scraping barrier
-  BARRIER_X: 7.05,
+  LANE_WIDTH: 3.45,
+  LANE_COUNT: 6,
+  LANE_CENTERS: [-8.625, -5.175, -1.725, 1.725, 5.175, 8.625] as const,
+  TOTAL_WIDTH: 23.8, // 6 * 3.45m + 1.55m paved shoulders on each side
+  HALF_PLAYABLE: 9.85, // max player center x before scraping concrete divider
+  BARRIER_X: 11.95,
   SEGMENT_LENGTH: 60,
-  SEGMENT_COUNT: 6, // 360m total endless recycling road
+  SEGMENT_COUNT: 6, // 360m total endless recycling expressway
   MAX_SPEED_MS: 63, // ~226.8 km/h
 } as const;
 

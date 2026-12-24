@@ -178,7 +178,7 @@ export function createIndianTruckArtTexture(
   return configureColorTexture(canvas, maxAniso, 1, 1);
 }
 
-/** Full 3-lane highway + shoulders asphalt texture (tile covers 14m x 20m) */
+/** Realistic 6-lane Gurugram NH-48 weathered dark asphalt highway (tile covers 23.8m x 20m) */
 export function createAsphaltTextures(maxAniso: number): {
   map: THREE.CanvasTexture;
   roughnessMap: THREE.CanvasTexture;
@@ -195,78 +195,100 @@ export function createAsphaltTextures(maxAniso: number): {
   rCanvas.height = 512;
   const rCtx = rCanvas.getContext('2d')!;
 
-  ctx.fillStyle = '#2d3138';
+  // Deep dark Indian expressway charcoal asphalt
+  ctx.fillStyle = '#1f2329';
   ctx.fillRect(0, 0, w, h);
 
-  rCtx.fillStyle = '#d4d4d4';
+  // Subtle asphalt patching / aggregate variation bands
+  for (let i = 0; i < 6; i++) {
+    const px = Math.random() * w;
+    const py = Math.random() * h;
+    ctx.fillStyle = 'rgba(14, 16, 20, 0.25)';
+    ctx.fillRect(px, py, 60 + Math.random() * 140, 120 + Math.random() * 220);
+  }
+
+  rCtx.fillStyle = '#d8d8d8';
   rCtx.fillRect(0, 0, 512, 512);
 
-  const shoulderPx = (1.3 / ROAD.TOTAL_WIDTH) * w;
-  ctx.fillStyle = '#383b42';
+  // Concrete/paved outer shoulders
+  const shoulderPx = (1.55 / ROAD.TOTAL_WIDTH) * w;
+  ctx.fillStyle = '#2b2f36';
   ctx.fillRect(0, 0, shoulderPx, h);
   ctx.fillRect(w - shoulderPx, 0, shoulderPx, h);
 
-  // Subtle tire wear tracks down each lane
-  for (let i = 0; i < 3; i++) {
+  // Longitudinal tire polish tracks in all 6 lanes
+  for (let i = 0; i < ROAD.LANE_COUNT; i++) {
     const laneCenterX = ((ROAD.LANE_CENTERS[i] + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
-    for (const offset of [-0.72, 0.72]) {
+    for (const offset of [-0.68, 0.68]) {
       const tx = laneCenterX + (offset / ROAD.TOTAL_WIDTH) * w;
-      const grad = ctx.createLinearGradient(tx - 38, 0, tx + 38, 0);
-      grad.addColorStop(0, 'rgba(18, 20, 24, 0)');
-      grad.addColorStop(0.5, 'rgba(15, 17, 21, 0.34)');
-      grad.addColorStop(1, 'rgba(18, 20, 24, 0)');
+      const grad = ctx.createLinearGradient(tx - 24, 0, tx + 24, 0);
+      grad.addColorStop(0, 'rgba(10, 12, 16, 0)');
+      grad.addColorStop(0.5, 'rgba(10, 12, 16, 0.42)');
+      grad.addColorStop(1, 'rgba(10, 12, 16, 0)');
       ctx.fillStyle = grad;
-      ctx.fillRect(tx - 38, 0, 76, h);
+      ctx.fillRect(tx - 24, 0, 48, h);
 
       const rtx = tx * 0.5;
-      const rGrad = rCtx.createLinearGradient(rtx - 18, 0, rtx + 18, 0);
+      const rGrad = rCtx.createLinearGradient(rtx - 12, 0, rtx + 12, 0);
       rGrad.addColorStop(0, 'rgba(145,145,145,0)');
-      rGrad.addColorStop(0.5, 'rgba(115,115,115,0.65)');
+      rGrad.addColorStop(0.5, 'rgba(108,108,108,0.72)');
       rGrad.addColorStop(1, 'rgba(145,145,145,0)');
       rCtx.fillStyle = rGrad;
-      rCtx.fillRect(rtx - 18, 0, 36, 512);
+      rCtx.fillRect(rtx - 12, 0, 24, 512);
     }
   }
 
-  for (let i = 0; i < 24000; i++) {
+  // Fine gritty asphalt aggregate noise
+  for (let i = 0; i < 32000; i++) {
     const x = Math.random() * w;
     const y = Math.random() * h;
-    const bright = Math.random() > 0.5 ? 255 : 0;
-    const alpha = 0.025 + Math.random() * 0.05;
-    const s = 1 + Math.random() * 2.1;
+    const bright = Math.random() > 0.52 ? 255 : 0;
+    const alpha = 0.02 + Math.random() * 0.048;
+    const s = 1 + Math.random() * 2;
     ctx.fillStyle = `rgba(${bright},${bright},${bright},${alpha})`;
     ctx.fillRect(x, y, s, s);
   }
 
-  // Rumble strips
-  ctx.fillStyle = 'rgba(20, 22, 26, 0.45)';
+  // Shoulder rumble strips
+  ctx.fillStyle = 'rgba(12, 14, 18, 0.55)';
   for (let y = 0; y < h; y += 32) {
-    ctx.fillRect(shoulderPx - 18, y, 12, 12);
-    ctx.fillRect(w - shoulderPx + 6, y, 12, 12);
+    ctx.fillRect(shoulderPx - 14, y, 10, 12);
+    ctx.fillRect(w - shoulderPx + 4, y, 10, 12);
   }
 
-  // Yellow inner edge / White outer edge (Indian NH Expressway style)
-  const leftEdge = ((-5.7 + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
-  const rightEdge = ((5.7 + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
+  // Outer solid yellow / white edge lines
+  const leftEdge = ((-10.35 + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
+  const rightEdge = ((10.35 + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
   ctx.fillStyle = '#eab308';
-  ctx.fillRect(leftEdge - 6, 0, 12, h);
-  ctx.fillStyle = '#f1f5f9';
-  ctx.fillRect(rightEdge - 6, 0, 12, h);
+  ctx.fillRect(leftEdge - 4, 0, 8, h);
+  ctx.fillStyle = '#d8dee6';
+  ctx.fillRect(rightEdge - 4, 0, 8, h);
 
-  // Dashed lane divider lines
-  ctx.fillStyle = '#eef2f6';
-  for (const xWorld of [-1.9, 1.9]) {
-    const lx = ((xWorld + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
-    ctx.fillRect(lx - 5, 90, 10, 210);
-    ctx.fillRect(lx - 5, 600, 10, 210);
-  }
+  // Subtle double center median line (between lane 2 and lane 3)
+  const centerPx = w / 2;
+  ctx.fillStyle = 'rgba(218, 224, 232, 0.85)';
+  ctx.fillRect(centerPx - 6, 0, 4, h);
+  ctx.fillRect(centerPx + 2, 0, 4, h);
 
-  // Cat-eye reflectors
-  ctx.fillStyle = '#f8fbff';
-  for (const xWorld of [-1.9, 1.9]) {
+  // Weathered white dashed lane dividers across the remaining 4 lane boundaries
+  const laneDividers = [-6.9, -3.45, 3.45, 6.9];
+  for (const xWorld of laneDividers) {
     const lx = ((xWorld + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * w;
-    ctx.fillRect(lx - 4, 420, 8, 14);
-    ctx.fillRect(lx - 4, 930, 8, 14);
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.82)';
+    ctx.fillRect(lx - 3, 75, 6, 225);
+    ctx.fillRect(lx - 3, 585, 6, 225);
+
+    // Subtle weathering scuffs over paint lines
+    for (let s = 0; s < 14; s++) {
+      ctx.fillStyle = 'rgba(31, 35, 41, 0.35)';
+      ctx.fillRect(lx - 4, 75 + Math.random() * 225, 8, 6 + Math.random() * 12);
+      ctx.fillRect(lx - 4, 585 + Math.random() * 225, 8, 6 + Math.random() * 12);
+    }
+
+    // Reflective cat-eye studs
+    ctx.fillStyle = '#f8fbff';
+    ctx.fillRect(lx - 3, 425, 6, 12);
+    ctx.fillRect(lx - 3, 935, 6, 12);
   }
 
   const map = configureColorTexture(canvas, maxAniso, 1, ROAD.SEGMENT_LENGTH / 20);
@@ -309,26 +331,92 @@ export function createBarrierTexture(maxAniso: number): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
-  // Classic Indian highway black & white/yellow painted jersey curb!
-  for (let x = 0; x < 512; x += 64) {
-    ctx.fillStyle = (x / 64) % 2 === 0 ? '#eab308' : '#262930';
-    ctx.fillRect(x, 0, 64, 40);
-  }
-
-  const g = ctx.createLinearGradient(0, 40, 0, 128);
-  g.addColorStop(0, '#9ba1a8');
-  g.addColorStop(0.65, '#828890');
-  g.addColorStop(1, '#585d63');
+  // Weathered concrete base
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, '#9ca3af');
+  g.addColorStop(0.55, '#767d87');
+  g.addColorStop(1, '#4b5159');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 40, 512, 88);
+  ctx.fillRect(0, 0, 512, 128);
 
-  for (let i = 0; i < 2000; i++) {
+  // Crisp alternating diagonal black-and-yellow reflective chevrons (NH-48 standard!)
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 8, 512, 42);
+  ctx.clip();
+  for (let x = -64; x < 580; x += 64) {
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.moveTo(x, 50);
+    ctx.lineTo(x + 28, 8);
+    ctx.lineTo(x + 60, 8);
+    ctx.lineTo(x + 32, 50);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#111419';
+    ctx.beginPath();
+    ctx.moveTo(x + 32, 50);
+    ctx.lineTo(x + 60, 8);
+    ctx.lineTo(x + 92, 8);
+    ctx.lineTo(x + 64, 50);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Subtle vertical expansion joints & weathering grain
+  ctx.fillStyle = 'rgba(20, 24, 30, 0.45)';
+  ctx.fillRect(0, 0, 4, 128);
+  ctx.fillRect(256, 0, 4, 128);
+
+  for (let i = 0; i < 2400; i++) {
     const bright = Math.random() > 0.5 ? 255 : 0;
-    ctx.fillStyle = `rgba(${bright},${bright},${bright},0.04)`;
+    ctx.fillStyle = `rgba(${bright},${bright},${bright},0.045)`;
     ctx.fillRect(Math.random() * 512, Math.random() * 128, 2, 2);
   }
 
   return configureColorTexture(canvas, maxAniso, 6, 1);
+}
+
+/** Alpha-cutout feathered palm frond leaf texture for realistic Gurugram boulevard palms */
+export function createPalmFrondTexture(maxAniso: number): THREE.CanvasTexture {
+  const w = 128;
+  const h = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, w, h);
+
+  // Central woody stem (rachis)
+  ctx.strokeStyle = '#3f5a28';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(w / 2, h);
+  ctx.lineTo(w / 2, 16);
+  ctx.stroke();
+
+  // Paired radiating slender feathery palm leaflets
+  for (let y = 32; y < h - 30; y += 11) {
+    const t = (y - 24) / (h - 48); // 0 at tip, 1 at base
+    const span = Math.sin(t * Math.PI) * 56 + 10;
+    for (const s of [-1, 1]) {
+      ctx.strokeStyle = Math.random() > 0.4 ? '#3d6328' : '#4f7a32';
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(w / 2, y);
+      ctx.quadraticCurveTo(w / 2 + s * span * 0.55, y - 10, w / 2 + s * span, y - 22);
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.min(4, maxAniso);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export function createLeatherTexture(maxAniso: number): THREE.CanvasTexture {
@@ -365,6 +453,7 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Realistic DLF Cyber City Gurugram glass curtain-wall corporate facade textures */
 export function createBuildingTextures(
   style: 0 | 1 | 2,
   maxAniso: number
@@ -381,53 +470,73 @@ export function createBuildingTextures(
   eCanvas.height = h;
   const eCtx = eCanvas.getContext('2d')!;
 
-  const bases = ['#2d3a4b', '#52575e', '#464147'];
-  const mullions = ['#1c2430', '#383d44', '#2e2b2f'];
-  ctx.fillStyle = bases[style];
+  // Reflective curtain-wall palettes: Cyber Blue-Steel, Emerald Corporate Glass, Smoked Graphite
+  const spandrel = ['#182230', '#13272c', '#1c2026'][style];
+  const mullion = ['#273446', '#1e3c42', '#2b303a'][style];
+  const glassColors = [
+    ['#2a4a6d', '#3e6a96', '#618cb8'],
+    ['#1c4f58', '#2c6f78', '#4b929a'],
+    ['#2e3542', '#444e5e', '#657388'],
+  ][style];
+
+  ctx.fillStyle = spandrel;
   ctx.fillRect(0, 0, w, h);
 
   eCtx.fillStyle = '#000000';
   eCtx.fillRect(0, 0, w, h);
 
-  const cols = style === 0 ? 6 : style === 1 ? 5 : 4;
-  const rows = style === 0 ? 22 : style === 1 ? 16 : 14;
+  const cols = style === 0 ? 8 : style === 1 ? 6 : 7;
+  const rows = style === 0 ? 26 : style === 1 ? 22 : 24;
   const cw = w / cols;
   const ch = h / rows;
 
   for (let r = 0; r < rows; r++) {
+    // Occasional lit open-plan corporate floor band
+    const floorLit = Math.random() > 0.56;
     for (let c = 0; c < cols; c++) {
-      const px = c * cw + 5;
-      const py = r * ch + 5;
-      const pw = cw - 10;
-      const ph = ch - 9;
+      const px = c * cw + 2;
+      const py = r * ch + 4;
+      const pw = cw - 4;
+      const ph = ch - 7;
 
-      const litSeed = Math.random();
-      if (style === 0) {
-        ctx.fillStyle = litSeed > 0.72 ? '#7ea2bf' : '#435c75';
-      } else if (style === 1) {
-        ctx.fillStyle = litSeed > 0.65 ? '#8f9fb0' : '#3a4654';
-      } else {
-        ctx.fillStyle = litSeed > 0.68 ? '#9c968b' : '#3d3f47';
-      }
+      const reflectTone = Math.random();
+      ctx.fillStyle =
+        reflectTone > 0.72
+          ? glassColors[2]
+          : reflectTone > 0.34
+          ? glassColors[1]
+          : glassColors[0];
       ctx.fillRect(px, py, pw, ph);
 
-      ctx.fillStyle = mullions[style];
-      ctx.fillRect(px, py + ph - 2, pw, 2);
+      // Subtle diagonal sky sheen inside glass pane
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      ctx.fillRect(px, py, pw, Math.max(2, ph * 0.25));
 
-      if (litSeed > 0.62) {
-        const warm = Math.random() > 0.35;
-        eCtx.fillStyle = warm ? '#ffcf86' : '#cbe5ff';
-        eCtx.globalAlpha = 0.55 + Math.random() * 0.45;
+      // Vertical sleek aluminum mullion
+      ctx.fillStyle = mullion;
+      ctx.fillRect(c * cw, py, 2, ph);
+
+      if (floorLit && Math.random() > 0.22) {
+        const coolOffice = Math.random() > 0.45;
+        eCtx.fillStyle = coolOffice ? '#d8ecff' : '#ffdca2';
+        eCtx.globalAlpha = 0.45 + Math.random() * 0.5;
         eCtx.fillRect(px + 1, py + 1, pw - 2, ph - 2);
         eCtx.globalAlpha = 1;
       }
     }
   }
 
-  ctx.fillStyle = '#1b2028';
-  ctx.fillRect(0, h - 28, w, 28);
-  eCtx.fillStyle = '#ffd59a';
-  eCtx.fillRect(14, h - 22, w - 28, 14);
+  // Tall double-height Cyber Hub glass lobby atrium at ground floor
+  ctx.fillStyle = '#0f1621';
+  ctx.fillRect(0, h - 42, w, 42);
+  ctx.fillStyle = '#3b4e63';
+  for (let x = 0; x < w; x += 32) {
+    ctx.fillRect(x, h - 42, 3, 42);
+  }
+  eCtx.fillStyle = '#ffe1a8';
+  eCtx.globalAlpha = 0.9;
+  eCtx.fillRect(10, h - 34, w - 20, 26);
+  eCtx.globalAlpha = 1;
 
   const map = configureColorTexture(canvas, maxAniso, 1, 1);
   const emissiveMap = configureColorTexture(eCanvas, maxAniso, 1, 1);
@@ -444,7 +553,7 @@ export function createGantrySignTexture(
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#0f5c3a';
+  ctx.fillStyle = '#0c5c38';
   ctx.fillRect(0, 0, 1024, 256);
 
   ctx.strokeStyle = '#f8fafc';
@@ -452,21 +561,23 @@ export function createGantrySignTexture(
   ctx.strokeRect(14, 14, 996, 228);
 
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '700 60px "Plus Jakarta Sans", sans-serif';
+  ctx.font = '700 58px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(title, 512, 92);
+  ctx.fillText(title, 512, 86);
 
-  ctx.fillStyle = '#fde68a';
+  ctx.fillStyle = '#fef08a';
   ctx.font = '600 34px "Oxanium", sans-serif';
-  ctx.fillText(subtitle, 512, 166);
+  ctx.fillText(subtitle, 512, 154);
 
+  // 6 downward highway lane arrows
   ctx.fillStyle = '#ffffff';
-  for (const ax of [190, 512, 834]) {
+  for (let i = 0; i < 6; i++) {
+    const ax = 128 + i * 154;
     ctx.beginPath();
-    ctx.moveTo(ax - 16, 198);
-    ctx.lineTo(ax + 16, 198);
-    ctx.lineTo(ax, 226);
+    ctx.moveTo(ax - 13, 196);
+    ctx.lineTo(ax + 13, 196);
+    ctx.lineTo(ax, 224);
     ctx.closePath();
     ctx.fill();
   }
@@ -628,21 +739,24 @@ export class LiveInfotainmentCanvas {
     ctx.fillStyle = '#121926';
     ctx.fillRect(mapX, mapY, mapW, mapH);
 
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([8, 8]);
-    ctx.beginPath();
-    ctx.moveTo(mapX + mapW * 0.33, mapY);
-    ctx.lineTo(mapX + mapW * 0.33, mapY + mapH);
-    ctx.moveTo(mapX + mapW * 0.66, mapY);
-    ctx.lineTo(mapX + mapW * 0.66, mapY + mapH);
-    ctx.stroke();
+    // Draw 6-lane NH-48 radar markings
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([7, 7]);
+    for (let ln = 1; ln < 6; ln++) {
+      const lx = mapX + (mapW * ln) / 6;
+      ctx.beginPath();
+      ctx.moveTo(lx, mapY);
+      ctx.lineTo(lx, mapY + mapH);
+      ctx.stroke();
+    }
     ctx.setLineDash([]);
 
-    const toScreenX = (worldX: number) => mapX + ((worldX + 6) / 12) * mapW;
+    const toScreenX = (worldX: number) =>
+      mapX + ((worldX + ROAD.TOTAL_WIDTH / 2) / ROAD.TOTAL_WIDTH) * mapW;
     const py = mapY + mapH - 28;
     ctx.fillStyle = '#f87171';
-    ctx.fillRect(toScreenX(playerX) - 7, py - 12, 14, 24);
+    ctx.fillRect(toScreenX(playerX) - 5, py - 10, 10, 20);
 
     for (const b of blips) {
       if (b.dz > 18 || b.dz < -115) continue;
@@ -651,7 +765,7 @@ export class LiveInfotainmentCanvas {
       const by = py + (b.dz / 115) * (mapH - 36);
       if (by < mapY + 4 || by > mapY + mapH - 4) continue;
       ctx.fillStyle = b.braking ? '#ef4444' : '#f59e0b';
-      ctx.fillRect(bx - 6, by - 9, 12, 18);
+      ctx.fillRect(bx - 4, by - 8, 8, 16);
     }
 
     ctx.fillStyle = '#151c28';
@@ -663,7 +777,7 @@ export class LiveInfotainmentCanvas {
     ctx.fillText('SCORPIO S11', 18, 14);
     ctx.textAlign = 'right';
     ctx.fillStyle = '#f8fafc';
-    ctx.fillText('NH-48 LIVE', w - 18, 14);
+    ctx.fillText('GURUGRAM NH-48', w - 18, 14);
 
     ctx.textAlign = 'left';
     ctx.fillStyle = '#64748b';
@@ -748,11 +862,11 @@ export class LiveMirrorCanvas {
     ctx.strokeStyle = timeOfDay === 'night' ? '#707b8c' : '#cbd5e1';
     ctx.lineWidth = 2;
     const laneOffsetWorld =
-      this.laneFilter === 'left' ? 3.8 : this.laneFilter === 'right' ? -3.8 : 0;
+      this.laneFilter === 'left' ? 3.45 : this.laneFilter === 'right' ? -3.45 : 0;
 
-    for (const edgeX of [-5.7, -1.9, 1.9, 5.7]) {
+    for (const edgeX of [-10.35, -6.9, -3.45, 0, 3.45, 6.9, 10.35]) {
       const rx = edgeX - playerX + laneOffsetWorld * 0.5;
-      const bottomX = vpX - rx * (w * 0.08);
+      const bottomX = vpX - rx * (w * 0.055);
       ctx.beginPath();
       ctx.moveTo(vpX, horizonY);
       ctx.lineTo(bottomX, h);

@@ -1273,65 +1273,170 @@ export function buildTrafficCar(
   };
 }
 
-/** Composite road-side tree (tapered trunk + multi-cluster organic canopy) */
+/** Realistic composite Palm Tree (tapered ringed curved trunk + 10 arched feathered palm fronds) */
 export function buildTree(
-  barkMat: THREE.Material,
-  foliageMat: THREE.Material,
+  trunkMat: THREE.Material,
+  frondMat: THREE.Material,
   scale = 1
 ): THREE.Group {
-  const tree = new THREE.Group();
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.28, 2.8, 7), barkMat);
-  trunk.position.y = 1.4;
-  trunk.castShadow = true;
-  tree.add(trunk);
+  const palm = new THREE.Group();
 
-  const offsets: Array<[number, number, number, number]> = [
-    [0, 3.8, 0, 1.55],
-    [-0.75, 3.2, 0.5, 1.05],
-    [0.8, 3.4, -0.45, 1.15],
-    [0.2, 4.9, 0.25, 1.1],
-  ];
-  for (const [ox, oy, oz, r] of offsets) {
-    const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), foliageMat);
-    puff.position.set(ox, oy, oz);
-    puff.rotation.set(Math.random(), Math.random(), Math.random());
-    puff.scale.set(1, 0.82, 1);
-    puff.castShadow = true;
-    tree.add(puff);
+  // Graceful slightly curved ringed palm trunk built in stacked tapering segments
+  const segCount = 6;
+  const leanX = (Math.random() - 0.5) * 0.22;
+  const leanZ = (Math.random() - 0.5) * 0.22;
+  let curX = 0;
+  let curY = 0;
+  let curZ = 0;
+  const segH = 1.45;
+
+  for (let i = 0; i < segCount; i++) {
+    const rBottom = 0.25 - i * 0.025;
+    const rTop = 0.22 - i * 0.025;
+    const seg = new THREE.Mesh(
+      new THREE.CylinderGeometry(rTop, rBottom, segH + 0.08, 8),
+      trunkMat
+    );
+    seg.position.set(curX, curY + segH / 2, curZ);
+    seg.rotation.z = -leanX * (i / segCount);
+    seg.rotation.x = leanZ * (i / segCount);
+    seg.castShadow = true;
+    palm.add(seg);
+
+    curX += leanX * (i / segCount) * 0.45;
+    curZ += leanZ * (i / segCount) * 0.45;
+    curY += segH;
   }
-  tree.scale.setScalar(scale);
-  return tree;
+
+  // Crown base node
+  const crownGeo = new THREE.PlaneGeometry(1.15, 3.85, 1, 3);
+  // Arched natural droop along frond length
+  const pos = crownGeo.attributes.position;
+  for (let vi = 0; vi < pos.count; vi++) {
+    const yLocal = pos.getY(vi) + 1.925; // 0 at stem base -> 3.85 at tip
+    const t = yLocal / 3.85;
+    pos.setZ(vi, -t * t * 1.45); // graceful downward arc
+    pos.setY(vi, yLocal);
+  }
+  crownGeo.computeVertexNormals();
+
+  const frondCount = 10;
+  for (let f = 0; f < frondCount; f++) {
+    const angle = (f / frondCount) * Math.PI * 2 + (Math.random() - 0.5) * 0.25;
+    const pivot = new THREE.Group();
+    pivot.position.set(curX, curY - 0.15, curZ);
+    pivot.rotation.y = angle;
+
+    const frond = new THREE.Mesh(crownGeo, frondMat);
+    // Alternate upper crown & lower drooping fronds
+    frond.rotation.x = -(0.65 + (f % 2) * 0.35 + Math.random() * 0.18);
+    pivot.add(frond);
+    palm.add(pivot);
+  }
+
+  palm.scale.setScalar(scale);
+  return palm;
 }
 
-/** Tapered curved highway street lamp */
+/** Tall modern galvanized LED expressway streetlight (NH-48 Cyber City style) */
 export function buildStreetLamp(
   poleMat: THREE.Material,
   lampGlowMat: THREE.Material,
   side: -1 | 1
 ): THREE.Group {
   const lamp = new THREE.Group();
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.24, 0.55, 8), poleMat);
-  base.position.y = 0.275;
-  lamp.add(base);
 
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 8.2, 8), poleMat);
-  pole.position.y = 4.5;
-  pole.castShadow = true;
-  lamp.add(pole);
+  // Concrete anchor plinth
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.72, 8), poleMat);
+  plinth.position.y = 0.36;
+  lamp.add(plinth);
 
-  const arm = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.11, 0.11), poleMat);
-  arm.position.set(-side * 1.15, 8.45, 0);
-  arm.rotation.z = side * 0.12;
+  // Tall sleek tapered steel mast (10.5m)
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.15, 10.6, 8), poleMat);
+  mast.position.y = 5.65;
+  mast.castShadow = true;
+  lamp.add(mast);
+
+  // Cantilevered sleek LED arm reaching inward over highway shoulder
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 0.14), poleMat);
+  arm.position.set(-side * 1.55, 10.85, 0);
+  arm.rotation.z = side * 0.10;
   lamp.add(arm);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.12, 0.26), poleMat);
-  head.position.set(-side * 2.25, 8.55, 0);
-  lamp.add(head);
+  // Flat modern rectangular LED luminaire housing
+  const fixture = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.10, 0.42), poleMat);
+  fixture.position.set(-side * 2.95, 10.95, 0);
+  lamp.add(fixture);
 
-  const bulb = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.18), lampGlowMat);
-  bulb.rotation.x = Math.PI / 2;
-  bulb.position.set(-side * 2.25, 8.48, 0);
-  lamp.add(bulb);
+  // Bright crisp white-daylight LED emitter panel
+  const led = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.32), lampGlowMat);
+  led.rotation.x = Math.PI / 2;
+  led.position.set(-side * 2.95, 10.89, 0);
+  lamp.add(led);
 
   return lamp;
+}
+
+/** Multi-tier DLF Cyber City Gurugram glass-facade corporate tower */
+export function buildCorporateTower(
+  glassMat: THREE.Material,
+  frameMat: THREE.Material,
+  accentMat: THREE.Material,
+  width: number,
+  depth: number,
+  height: number
+): THREE.Group {
+  const tower = new THREE.Group();
+
+  // Wide glass podium base
+  const podiumH = Math.min(8, height * 0.22);
+  const podium = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 1.18, podiumH, depth * 1.12),
+    glassMat
+  );
+  podium.position.y = podiumH / 2 - 0.1;
+  podium.receiveShadow = true;
+  tower.add(podium);
+
+  // Main sleek curtain-wall shaft
+  const shaftH = height * 0.82;
+  const shaft = new THREE.Mesh(
+    new THREE.BoxGeometry(width, shaftH, depth),
+    glassMat
+  );
+  shaft.position.y = shaftH / 2 - 0.1;
+  shaft.castShadow = true;
+  shaft.receiveShadow = true;
+  tower.add(shaft);
+
+  // Structural corner steel fin piers
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const fin = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, shaftH + 0.6, 0.45),
+        frameMat
+      );
+      fin.position.set(sx * (width / 2), shaftH / 2, sz * (depth / 2));
+      tower.add(fin);
+    }
+  }
+
+  // Architectural stepped upper crown tier
+  const crownH = height * 0.22;
+  const crown = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.78, crownH, depth * 0.78),
+    glassMat
+  );
+  crown.position.y = shaftH + crownH / 2 - 0.2;
+  tower.add(crown);
+
+  // Clean horizontal rooftop corporate LED band (subtle Cyber City glow)
+  const topBand = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.80, 0.45, depth * 0.80),
+    accentMat
+  );
+  topBand.position.y = shaftH + crownH - 0.4;
+  tower.add(topBand);
+
+  return tower;
 }
