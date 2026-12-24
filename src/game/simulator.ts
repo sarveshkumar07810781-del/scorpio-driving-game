@@ -1144,16 +1144,10 @@ export class DrivingSimulator {
       }
     }
 
-    // Authentic Tall Body-on-Frame SUV Pitch & Roll Suspension!
-    // Pitches back on hard acceleration (+0.036), nose-dives sharply on braking (-0.058), leans visibly into turns!
-    const targetRoll = THREE.MathUtils.clamp(-this.lateralVel * 0.017, -0.105, 0.105);
-    const targetPitch = gas
-      ? 0.034
-      : brake && this.speedMs > 2
-      ? -0.058
-      : 0;
-    this.bodyRoll = THREE.MathUtils.damp(this.bodyRoll, targetRoll, 5.8, dt);
-    this.bodyPitch = THREE.MathUtils.damp(this.bodyPitch, targetPitch, 6.5, dt);
+    // Smooth, planted ride with only a very gentle steering tilt (max 0.03 rad) and zero pitch oscillation
+    const targetRoll = THREE.MathUtils.clamp(-this.lateralVel * 0.0032, -0.03, 0.03);
+    this.bodyRoll = THREE.MathUtils.damp(this.bodyRoll, targetRoll, 7.5, dt);
+    this.bodyPitch = 0;
     this.shakeIntensity = THREE.MathUtils.damp(this.shakeIntensity, 0, 7.0, dt);
     this.scrapeFlash = THREE.MathUtils.damp(this.scrapeFlash, 0, 6.0, dt);
 
@@ -1294,16 +1288,11 @@ export class DrivingSimulator {
       }
     }
 
-    // Animate Player SUV suspension bounce (authentic tall-SUV subtle road oscillation at speed!)
-    const speedFactor = Math.min(1, this.speedMs / 30);
-    const roadBounce =
-      (Math.sin(this.roadScroll * 0.58) * 0.018 +
-        Math.sin(this.roadScroll * 1.45) * 0.008) *
-      speedFactor;
+    // Keep wheels firmly planted on asphalt (y = 0) with zero bouncing or pitch jitter
     this.playerCar.root.position.set(this.playerX, 0, 0);
-    this.playerCar.bodyGroup.position.y = roadBounce;
+    this.playerCar.bodyGroup.position.y = 0;
     this.playerCar.bodyGroup.rotation.z = this.bodyRoll;
-    this.playerCar.bodyGroup.rotation.x = this.bodyPitch;
+    this.playerCar.bodyGroup.rotation.x = 0;
 
     // Subtle yaw slip toward turn direction
     this.playerCar.root.rotation.y = THREE.MathUtils.damp(
@@ -1497,17 +1486,17 @@ export class DrivingSimulator {
       this.chaseCamX += this.chaseCamVelX * dt;
     }
 
-    // Commanding High Scorpio S11 Cockpit Eye Position (towering over traffic!)
+    // Commanding High Scorpio S11 Cockpit Eye Position (steady, zero bounce jitter)
     const cockX = this.playerX + this.driverX + sx;
-    const cockY = 1.54 + this.playerCar.bodyGroup.position.y * 0.65 + sy;
+    const cockY = 1.54 + sy;
     const cockZ = 0.44;
     const cockLookX = this.playerX + this.driverX * 0.40 - this.lateralVel * 0.06;
-    const cockLookY = 1.32 + this.bodyPitch * 2.5;
+    const cockLookY = 1.32;
     const cockLookZ = -22;
 
-    // Outside Chase Camera showcasing the tall boxy Scorpio S11 rear, tower LEDs & HR 26 DK 0011 plate!
+    // Outside Chase Camera showcasing the planted Jet Black Scorpio rear
     const chaseX = this.chaseCamX + sx;
-    const chaseY = 2.74 + this.bodyPitch * -0.55 + sy;
+    const chaseY = 2.74 + sy;
     const chaseZ = 6.95 + highSpeedNorm * 0.65;
     const chaseLookX = this.playerX * 0.92;
     const chaseLookY = 1.24;
@@ -1524,8 +1513,8 @@ export class DrivingSimulator {
       THREE.MathUtils.lerp(cockLookZ, chaseLookZ, this.camBlend)
     );
 
-    // Subtle cockpit/chase lean on quick heavy SUV turns
-    this.camera.rotation.z += this.bodyRoll * THREE.MathUtils.lerp(0.62, 0.30, this.camBlend);
+    // Gentle subtle lean on turns
+    this.camera.rotation.z += this.bodyRoll * THREE.MathUtils.lerp(0.45, 0.25, this.camBlend);
   }
 
   private pushHudSnapshot(): void {

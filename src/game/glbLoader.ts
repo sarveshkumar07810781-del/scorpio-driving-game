@@ -119,44 +119,45 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
     container.position.y -= box.min.y;
     container.updateMatrixWorld(true);
 
-    // Prepare Scorpio S11 override materials
+    // Prepare uniform deep glossy Jet Black paint (#080808)
     const jetBlackPaint = new THREE.MeshPhysicalMaterial({
-      color: 0x090909,
-      metalness: 0.85,
-      roughness: 0.15,
+      color: 0x080808,
+      metalness: 0.8,
+      roughness: 0.2,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.75,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.05,
     });
 
     const tintedGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0x05080d,
-      metalness: 0.82,
+      metalness: 0.78,
       roughness: 0.06,
       clearcoat: 1.0,
       transparent: true,
-      opacity: 0.78,
-      envMapIntensity: 1.4,
+      opacity: 0.82,
+      envMapIntensity: 1.15,
     });
 
     const tireMat = new THREE.MeshStandardMaterial({
-      color: 0x121417,
+      color: 0x101114,
       roughness: 0.92,
       metalness: 0.04,
     });
 
     const alloyMat = new THREE.MeshPhysicalMaterial({
-      color: 0x111317,
-      metalness: 0.86,
-      roughness: 0.2,
+      color: 0x0c0e11,
+      metalness: 0.82,
+      roughness: 0.22,
       clearcoat: 0.9,
+      envMapIntensity: 1.05,
     });
 
     const chromeMat = new THREE.MeshStandardMaterial({
       color: 0xf4f7fb,
       metalness: 0.96,
       roughness: 0.12,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.35,
     });
 
     const headlightMat = new THREE.MeshStandardMaterial({
@@ -167,9 +168,9 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
     });
 
     const interiorMat = new THREE.MeshStandardMaterial({
-      color: 0x16191f,
-      roughness: 0.86,
-      metalness: 0.05,
+      color: 0x121419,
+      roughness: 0.88,
+      metalness: 0.04,
     });
 
     const brakeMaterials: THREE.MeshStandardMaterial[] = [];
@@ -191,13 +192,12 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
       const matLabel = (mat?.name || '').toLowerCase();
       const label = `${meshLabel} ${matLabel}`;
 
-      // Identify rear body/pillar/tailgate/housing parts that must ALWAYS stay glossy Jet Black
-      // (prevents false matches from loose "tail"/"red"/"orange" substrings or untextured pillar materials).
-      const isExplicitLens = /lens|led_red|red_led|taillight_glass|tail_light_glass|brake_lens|tail_lens|rear_lens/.test(
+      // Explicitly lock all exterior body panels, roof, tailgate, and rear pillars to uniform Jet Black
+      const isExplicitLens = /taillight_lens|tail_light_lens|taillight_glass|tail_light_glass|brake_lens|tail_lens|rear_lens|stop_lens|red_lens/.test(
         label
       );
       const isBodyOrPillar =
-        /pillar|d_pillar|c_pillar|b_pillar|a_pillar|tailgate|tail_gate|tail_door|trunk|boot|hatch|fender|bumper|panel|housing|bezel|frame|casing|cover|body|paint|roof|spoiler|door|hood|bonnet|quarter|cladding|rear_body/.test(
+        /pillar|d_pillar|c_pillar|b_pillar|a_pillar|tailgate|tail_gate|tail_door|trunk|boot|hatch|fender|bumper|panel|housing|bezel|frame|casing|cover|body|paint|roof|spoiler|door|hood|bonnet|quarter|cladding|rear_body|rail|step|mirror/.test(
           label
         ) && !isExplicitLens;
 
@@ -227,8 +227,8 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
         return tireMat;
       }
 
-      // 5. Chrome / Grille / Logos / Exhaust (never override pillars/body panels)
-      if (!isBodyOrPillar && /chrome|grille|grill|logo|badge|emblem|exhaust|silver/.test(label)) {
+      // 5. Chrome Grille / Badges / Exhaust ONLY (never paint silver/grey body panels chrome)
+      if (!isBodyOrPillar && /grille|grill|chrome_grille|front_grille|logo|badge|emblem|exhaust/.test(label)) {
         return chromeMat;
       }
 
@@ -237,24 +237,24 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
         return alloyMat;
       }
 
-      // 7. License plate (preserve original texture if present)
+      // 7. License plate (preserve original texture only if present)
       if (/plate|number|license|reg/.test(label) && mat instanceof THREE.MeshStandardMaterial && mat.map) {
         return mat;
       }
 
       // 8. Interior cabin plastics/seats
-      if (/interior|seat|dash|carpet|steering|cabin|console/.test(label)) {
+      if (!isBodyOrPillar && /interior|seat|dash|carpet|steering|cabin|console/.test(label)) {
         return interiorMat;
       }
 
-      // 9. Unnamed materials: keep ONLY genuine transparent red taillight lenses or tinted glass.
-      // Any opaque/untextured red or orange material on rear pillars/body panels becomes uniform Jet Black!
+      // 9. Unnamed materials: preserve ONLY genuine pure-red taillight lenses or transparent tinted glass.
+      // Every opaque/untextured orange, red, grey, or silver exterior panel becomes uniform Jet Black (#080808).
       if (!isBodyOrPillar && mat instanceof THREE.MeshStandardMaterial) {
         const c = mat.color;
-        const isPureRed = Boolean(c && c.r > 0.65 && c.g < 0.2 && c.b < 0.2);
+        const isPureRed = Boolean(c && c.r > 0.65 && c.g < 0.18 && c.b < 0.18);
         const isRedEmissive =
-          Boolean(mat.emissive && mat.emissive.r > 0.55 && mat.emissive.g < 0.2 && mat.emissive.b < 0.2) &&
-          mat.emissiveIntensity > 0.35;
+          Boolean(mat.emissive && mat.emissive.r > 0.6 && mat.emissive.g < 0.15 && mat.emissive.b < 0.15) &&
+          mat.emissiveIntensity > 0.5;
         const isRedGlass = isPureRed && mat.transparent && mat.opacity < 0.92;
         if (isRedEmissive || isRedGlass) {
           return createBrakeLensMat();
@@ -264,7 +264,7 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
         }
       }
 
-      // 10. All body panels, rear pillars, tailgate, and untextured orange/red parts -> Uniform Glossy Jet Black (#090909)
+      // 10. All remaining exterior body panels, roof, and pillars -> Uniform Glossy Jet Black (#080808)
       return jetBlackPaint;
     };
 
