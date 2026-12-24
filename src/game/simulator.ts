@@ -183,7 +183,9 @@ export class DrivingSimulator {
   private playerCar: PlayerCarRig;
   private glbModel: THREE.Group | null = null;
   private glbBrakeMats: THREE.MeshStandardMaterial[] = [];
-  private glbWheels: THREE.Object3D[] = [];
+  private glbWheels: THREE.Group[] = [];
+  private glbWheelRadius = 0.41;
+  private glbWheelSpin = 0;
   private glbLoaded = false;
   private segments: RoadSegment[] = [];
   private traffic: TrafficEntity[] = [];
@@ -365,6 +367,7 @@ export class DrivingSimulator {
         this.glbModel = result.group;
         this.glbBrakeMats = result.brakeMaterials;
         this.glbWheels = result.wheels;
+        this.glbWheelRadius = Math.max(0.25, result.wheelRadius);
         this.glbLoaded = true;
         this.glbModel.visible = this.camBlend > 0.32;
         this.playerCar.bodyGroup.add(this.glbModel);
@@ -1319,10 +1322,13 @@ export class DrivingSimulator {
       w.rotation.x = this.wheelSpin;
     }
 
-    // Animate GLB wheels & brake taillight glow when /scorpio.glb is active
+    // Animate GLB wheel pivot groups around their own centered local X-axis & brake lens glow
     if (this.glbLoaded) {
+      if (this.phase !== 'paused') {
+        this.glbWheelSpin -= dz / this.glbWheelRadius;
+      }
       for (const gw of this.glbWheels) {
-        gw.rotation.x = this.wheelSpin;
+        gw.rotation.x = this.glbWheelSpin;
       }
       const glbBrakeIntensity = brake ? 4.0 : 1.45;
       for (const gm of this.glbBrakeMats) {

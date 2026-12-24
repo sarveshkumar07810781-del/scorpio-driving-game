@@ -6,16 +6,19 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 export interface LoadedScorpioResult {
   group: THREE.Group;
   brakeMaterials: THREE.MeshStandardMaterial[];
-  wheels: THREE.Object3D[];
+  wheels: THREE.Group[];
+  wheelRadius: number;
   size: THREE.Vector3;
 }
 
 /**
  * Loads `/scorpio.glb` using GLTFLoader with DRACOLoader + MeshoptDecoder attached.
  * Automatically normalizes scale to fit a single NH-48 highway lane, orients rear facing
- * the Chase Camera (+Z), grounds bottom flush at y = 0, and overrides body paint materials
- * to deep glossy Jet Black (#090909, metalness: 0.85, roughness: 0.15, clearcoat: 1.0)
- * while keeping windows dark tinted and taillights glowing red.
+ * the Chase Camera (+Z), grounds bottom of tires flush at y = 0, centers each wheel's
+ * pivot inside a parent THREE.Group so wheels spin smoothly around their own X-axis center,
+ * and overrides all body/pillar panels to uniform deep glossy Jet Black (#090909,
+ * metalness: 0.85, roughness: 0.15, clearcoat: 1.0) while keeping windows dark tinted
+ * and only taillight lenses glowing red.
  */
 export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpioResult> {
   const dracoLoader = new DRACOLoader();
@@ -79,7 +82,7 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
       if (/headlight|head_light|grille|grill|drl|windshield|bonnet|hood/.test(key)) {
         frontZSum += tempCenter.z;
         frontCount += 1;
-      } else if (/taillight|tail_light|brake|trunk|tailgate|rear_light|exhaust/.test(key)) {
+      } else if (/taillight|tail_light|taillamp|tail_lamp|brakelight|brake_light|trunk|tailgate|rear_light|exhaust/.test(key)) {
         rearZSum += tempCenter.z;
         rearCount += 1;
       }
@@ -97,7 +100,7 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
       raw.updateMatrixWorld(true);
     }
 
-    // Recompute bounds and scale uniformly to fit one highway lane properly (~1.95m wide, <=4.65m long)
+    // Recompute bounds and scale uniformly to fit one highway lane properly (~1.94m wide, <=4.60m long)
     box = new THREE.Box3().setFromObject(raw);
     size = box.getSize(new THREE.Vector3());
     const targetWidth = 1.94;
@@ -108,14 +111,13 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
     container.scale.setScalar(uniformScale);
     container.updateMatrixWorld(true);
 
-    // Re-ground exactly at y = 0 and centered on X/Z
+    // Center horizontally and provisionally ground overall box at y = 0
     box = new THREE.Box3().setFromObject(container);
     const finalCenter = box.getCenter(new THREE.Vector3());
     container.position.x -= finalCenter.x;
     container.position.z -= finalCenter.z;
     container.position.y -= box.min.y;
     container.updateMatrixWorld(true);
-    const finalSize = box.getSize(new THREE.Vector3());
 
     // Prepare Scorpio S11 override materials
     const jetBlackPaint = new THREE.MeshPhysicalMaterial({
@@ -164,32 +166,59 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
       roughness: 0.1,
     });
 
+    const interiorMat = new THREE.MeshStandardMaterial({
+      color: 0x16191f,
+      roughness: 0.86,
+      metalness: 0.05,
+    });
+
     const brakeMaterials: THREE.MeshStandardMaterial[] = [];
-    const wheels: THREE.Object3D[] = [];
+
+    const createBrakeLensMat = () => {
+      const m = new THREE.MeshStandardMaterial({
+        color: 0x991b1b,
+        emissive: 0xff1f1f,
+        emissiveIntensity: 1.5,
+        roughness: 0.16,
+        metalness: 0.2,
+      });
+      brakeMaterials.push(m);
+      return m;
+    };
 
     const classifyAndOverride = (mesh: THREE.Mesh, mat: THREE.Material): THREE.Material => {
-      const label = `${mesh.name} ${mat?.name || ''}`.toLowerCase();
+      const meshLabel = (mesh.name || '').toLowerCase();
+      const matLabel = (mat?.name || '').toLowerCase();
+      const label = `${meshLabel} ${matLabel}`;
 
-      // 1. Taillights / Brake lights -> Glowing red LED!
-      if (/tail|brake|stop|rear_light|taillight|red_light|led_red|stoplight/.test(label)) {
-        const m = new THREE.MeshStandardMaterial({
-          color: 0x991b1b,
-          emissive: 0xff1f1f,
-          emissiveIntensity: 1.5,
-          roughness: 0.16,
-          metalness: 0.2,
-        });
-        brakeMaterials.push(m);
-        return m;
+      // Identify rear body/pillar/tailgate/housing parts that must ALWAYS stay glossy Jet Black
+      // (prevents false matches from loose "tail"/"red"/"orange" substrings or untextured pillar materials).
+      const isExplicitLens = /lens|led_red|red_led|taillight_glass|tail_light_glass|brake_lens|tail_lens|rear_lens/.test(
+        label
+      );
+      const isBodyOrPillar =
+        /pillar|d_pillar|c_pillar|b_pillar|a_pillar|tailgate|tail_gate|tail_door|trunk|boot|hatch|fender|bumper|panel|housing|bezel|frame|casing|cover|body|paint|roof|spoiler|door|hood|bonnet|quarter|cladding|rear_body/.test(
+          label
+        ) && !isExplicitLens;
+
+      // 1. Taillight / Brake Light LENSES ONLY -> Glowing red LED
+      if (
+        !isBodyOrPillar &&
+        (isExplicitLens ||
+          /taillight|tail_light|taillamp|tail_lamp|brakelight|brake_light|stoplight|stop_light|rear_light|rear_lamp/.test(
+            label
+          ))
+      ) {
+        return createBrakeLensMat();
       }
 
-      // 2. Glass / Windows -> Dark privacy tinted!
+      // 2. Glass / Windows -> Dark privacy tinted
       if (/glass|window|windshield|windscreen|pane|tint/.test(label)) {
         return tintedGlassMat;
       }
 
       // 3. Headlights / DRLs / Fog lamps
-      if (/headlight|head_light|drl|fog|lamp_f|bulb/.test(label)) {
+      if (!isBodyOrPillar && /headlight|head_light|headlamp|drl|fog|lamp_f|bulb/.test(label)) {
         return headlightMat;
       }
 
@@ -198,13 +227,13 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
         return tireMat;
       }
 
-      // 5. Chrome / Grille / Logos / Exhaust
-      if (/chrome|grille|grill|logo|badge|emblem|exhaust|silver|metal_trim/.test(label)) {
+      // 5. Chrome / Grille / Logos / Exhaust (never override pillars/body panels)
+      if (!isBodyOrPillar && /chrome|grille|grill|logo|badge|emblem|exhaust|silver/.test(label)) {
         return chromeMat;
       }
 
       // 6. Alloy rims / wheels
-      if (/rim|alloy|wheel|mag/.test(label)) {
+      if (/rim|alloy|wheel|mag/.test(label) && !/steering/.test(label)) {
         return alloyMat;
       }
 
@@ -215,43 +244,32 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
 
       // 8. Interior cabin plastics/seats
       if (/interior|seat|dash|carpet|steering|cabin|console/.test(label)) {
-        return new THREE.MeshStandardMaterial({
-          color: 0x16191f,
-          roughness: 0.86,
-          metalness: 0.05,
-        });
+        return interiorMat;
       }
 
-      // 9. Preserve red emissive materials even if unnamed
-      if (mat instanceof THREE.MeshStandardMaterial) {
+      // 9. Unnamed materials: keep ONLY genuine transparent red taillight lenses or tinted glass.
+      // Any opaque/untextured red or orange material on rear pillars/body panels becomes uniform Jet Black!
+      if (!isBodyOrPillar && mat instanceof THREE.MeshStandardMaterial) {
         const c = mat.color;
-        if (c && c.r > 0.65 && c.g < 0.25 && c.b < 0.25 && (mat.emissiveIntensity > 0.2 || mat.transparent)) {
-          const m = new THREE.MeshStandardMaterial({
-            color: 0x991b1b,
-            emissive: 0xff1f1f,
-            emissiveIntensity: 1.5,
-            roughness: 0.16,
-          });
-          brakeMaterials.push(m);
-          return m;
+        const isPureRed = Boolean(c && c.r > 0.65 && c.g < 0.2 && c.b < 0.2);
+        const isRedEmissive =
+          Boolean(mat.emissive && mat.emissive.r > 0.55 && mat.emissive.g < 0.2 && mat.emissive.b < 0.2) &&
+          mat.emissiveIntensity > 0.35;
+        const isRedGlass = isPureRed && mat.transparent && mat.opacity < 0.92;
+        if (isRedEmissive || isRedGlass) {
+          return createBrakeLensMat();
         }
-        // Preserve existing very transparent window glass even if unnamed
         if (mat.transparent && mat.opacity < 0.85) {
           return tintedGlassMat;
         }
       }
 
-      // 10. Body paint override -> Deep Glossy Jet Black Scorpio (#090909)
+      // 10. All body panels, rear pillars, tailgate, and untextured orange/red parts -> Uniform Glossy Jet Black (#090909)
       return jetBlackPaint;
     };
 
+    // Pass 1: Override materials and configure shadows on every mesh
     raw.traverse((child) => {
-      if (/(^|_)wheel|tyre|tire/i.test(child.name) && child !== raw) {
-        // Track distinct wheel nodes for spin animation if cleanly separated
-        if (wheels.length < 4 && !child.parent?.name.toLowerCase().includes('wheel')) {
-          wheels.push(child);
-        }
-      }
       if (!(child instanceof THREE.Mesh)) return;
       child.castShadow = true;
       child.receiveShadow = true;
@@ -265,11 +283,123 @@ export async function loadScorpioGLB(url = '/scorpio.glb'): Promise<LoadedScorpi
       }
     });
 
+    // Pass 2: Find wheel nodes safely (after traversal completes so hierarchy isn't mutated mid-traverse)
+    const isExcludedWheelName =
+      /well|arch|flare|fender|mudflap|mudguard|steering|handle|caliper|disc|rotor|brake|spring|strut|shock|control|axle|chassis|body|bumper|pillar|spare/i;
+    const isWheelName = /(wheel|tyre|tire|rim|alloy)/i;
+
+    const matchesWheel = (obj: THREE.Object3D): boolean =>
+      obj !== raw && isWheelName.test(obj.name) && !isExcludedWheelName.test(obj.name);
+
+    const hasMatchedAncestor = (obj: THREE.Object3D): boolean => {
+      let cur = obj.parent;
+      while (cur && cur !== raw && cur !== container) {
+        if (matchesWheel(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
+    container.updateMatrixWorld(true);
+    const candidateNodes: Array<{ node: THREE.Object3D; box: THREE.Box3; center: THREE.Vector3; size: THREE.Vector3 }> = [];
+
+    raw.traverse((child) => {
+      if (!matchesWheel(child)) return;
+      if (hasMatchedAncestor(child)) return;
+
+      // Ensure node contains at least one mesh
+      let hasMesh = child instanceof THREE.Mesh;
+      if (!hasMesh) {
+        child.traverse((sub) => {
+          if (sub instanceof THREE.Mesh) hasMesh = true;
+        });
+      }
+      if (!hasMesh) return;
+
+      const wBox = new THREE.Box3().setFromObject(child);
+      if (wBox.isEmpty()) return;
+      const wSize = wBox.getSize(new THREE.Vector3());
+
+      // Reject combined multi-wheel meshes, chassis blobs, or tiny bolts/lug nuts
+      if (wSize.x > 0.75 || wSize.y > 1.25 || wSize.z > 1.25 || wSize.y < 0.22 || wSize.z < 0.22) {
+        return;
+      }
+
+      candidateNodes.push({
+        node: child,
+        box: wBox,
+        center: wBox.getCenter(new THREE.Vector3()),
+        size: wSize,
+      });
+    });
+
+    // Cluster flat wheel sub-meshes (e.g. separate tire_FL + rim_FL siblings) into one assembly per wheel corner
+    const clusters: Array<Array<{ node: THREE.Object3D; box: THREE.Box3; center: THREE.Vector3; size: THREE.Vector3 }>> = [];
+    for (const cand of candidateNodes) {
+      let targetCluster = clusters.find((cl) => {
+        const ref = cl[0];
+        const sameSide = ref.center.x * cand.center.x > 0;
+        const yzDist = Math.hypot(ref.center.y - cand.center.y, ref.center.z - cand.center.z);
+        return sameSide && yzDist < 0.22;
+      });
+      if (!targetCluster) {
+        targetCluster = [];
+        clusters.push(targetCluster);
+      }
+      targetCluster.push(cand);
+    }
+
+    // Wrap each wheel assembly inside a parent THREE.Group positioned at its exact bounding box center,
+    // offsetting child meshes by -center via attach() so ONLY the parent group rotates around local X-axis.
+    const wheelGroups: THREE.Group[] = [];
+    let radiusSum = 0;
+    let wheelMinY = Infinity;
+
+    for (const cluster of clusters) {
+      const assemblyBox = new THREE.Box3();
+      for (const item of cluster) {
+        assemblyBox.union(item.box);
+      }
+      const exactWorldCenter = assemblyBox.getCenter(new THREE.Vector3());
+      const assemblySize = assemblyBox.getSize(new THREE.Vector3());
+
+      const pivotLocal = container.worldToLocal(exactWorldCenter.clone());
+      const wheelPivot = new THREE.Group();
+      wheelPivot.name = `wheel_pivot_${wheelGroups.length}`;
+      wheelPivot.position.copy(pivotLocal);
+      container.add(wheelPivot);
+      container.updateMatrixWorld(true);
+
+      for (const item of cluster) {
+        // Preserves world transform while placing the mesh's bounding box center at (0,0,0) inside wheelPivot
+        wheelPivot.attach(item.node);
+      }
+
+      wheelGroups.push(wheelPivot);
+      radiusSum += Math.max(assemblySize.y, assemblySize.z) * 0.5;
+      wheelMinY = Math.min(wheelMinY, assemblyBox.min.y);
+    }
+
+    // Re-ground so the bottom of the tires rests cleanly on the road (y = 0) without sinking or floating
+    container.updateMatrixWorld(true);
+    if (wheelGroups.length >= 2 && Number.isFinite(wheelMinY)) {
+      container.position.y -= wheelMinY;
+    } else {
+      const groundedBox = new THREE.Box3().setFromObject(container);
+      container.position.y -= groundedBox.min.y;
+    }
+    container.updateMatrixWorld(true);
+
+    const finalBox = new THREE.Box3().setFromObject(container);
+    const finalSize = finalBox.getSize(new THREE.Vector3());
+    const wheelRadius = wheelGroups.length > 0 ? radiusSum / wheelGroups.length : 0.41;
+
     dracoLoader.dispose();
     return {
       group: container,
       brakeMaterials,
-      wheels,
+      wheels: wheelGroups,
+      wheelRadius,
       size: finalSize,
     };
   } catch (err) {
